@@ -16,7 +16,10 @@ Risk is a multi-player stochastic game with hidden cards and a huge state space 
 - Blomqvist, "Deep reinforcement learning in Risk" (2020 thesis): AlphaZero-style, beats heuristic bots with large compute.
 
 ## 4. Measured results
-See the arena lines in progress.md / chat.md for this pass (small samples, machine at 100% CPU, about 4 s per game).
+Measured 2026-12-01 on a saturated laptop (25 node processes):
+- 2 players, new fortify Hard vs frozen Hard: 7 of 12 won (58%, 95% interval 30-86%), 0 stalls, 9.3 rounds average. NOT a clear gain; the change is committed on branch `ai-strength` only, not shipped.
+- 3 players, all seats Hard (both new-vs-old and old-vs-old `--same`): the first game did not finish in over 7 minutes, while the same deal with the look-ahead off (`node tests/probe-len.js 3 300009 [old]`) ends in 7 rounds in 0.3 s. So the cost is the Hard look-ahead in 3+ player Hard-only games (each placement plays 4-6 choices x 6 rollouts through the other seats' turns). Not yet known whether the game itself runs long (stalls) or each decision is just slow. FIRST THING NEXT: add `--v` with per-round timing inside a 3p all-Hard game and see which.
+- Fairness: the look-ahead redeals hidden cards and drops others' missions (`rolloutFrom`), so Hard does not peek. No new fairness test was added this pass.
 
 ## 5. Next step toward perfect
 1. Run the arena with 400+ games at 2, 3 and 4 seats (about 30 min per run on a quiet laptop).

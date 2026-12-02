@@ -20,6 +20,7 @@ for (let g = 0; g < games; g++) {
   let steps = 0;
   while (st.phase !== 'over' && steps < 200000) { st = E.apply(st, seats[st.turn].choose(st, st.turn)); steps++; }
   rounds += st.round;
+  if (process.argv.includes('--v')) console.log('game', g, 'winner', st.winner, 'new?', st.winner >= 0 && isNew[st.winner], 'rounds', st.round, 'steps', steps, 'sec', ((Date.now() - t0) / 1000).toFixed(0));
   if (st.stop || steps >= 200000 || !(st.winner >= 0)) { stalls++; continue; }
   decided++; if (isNew[st.winner]) wins++;
 }

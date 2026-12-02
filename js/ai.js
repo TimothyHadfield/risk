@@ -310,6 +310,20 @@
       borders.forEach(t => { const s = threat(st, t) - st.armies[t] + (T[t].ci === tc ? 2 : 0); if (s > bs) { bs = s; best = t; } });
       return { type: 'fortify', from: f, to: best, n: st.armies[f] - 1 };
     }
+    if (lvl === 'hard') { // no idle inner stack: shift a safe border's spare armies to the most endangered border
+      let mv = null, ms = 2;
+      mine.forEach(f => {
+        const spare = st.armies[f] - 1 - Math.max(0, threat(st, f)) - 1;
+        if (spare < 2) return;
+        const reach = st.rules.fortify === 'adjacent' ? ADJ[f].filter(u => st.owner[u] === p) : [...E.reachable(st, f)];
+        reach.forEach(t => {
+          if (t === f || !isBorder(st, t)) return;
+          const need = threat(st, t) - st.armies[t];
+          if (need > ms) { ms = need; mv = { type: 'fortify', from: f, to: t, n: Math.min(spare, need + 1) }; }
+        });
+      });
+      if (mv) return mv;
+    }
     return { type: 'endTurn' };
   }
 
