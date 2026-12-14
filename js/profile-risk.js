@@ -39,6 +39,7 @@
     if (me < 0 || !st.players[me]) return acc;
     let land = 0; for (let t = 0; t < st.owner.length; t++) if (st.owner[t] === me) land++;
     acc.land = Math.max(acc.land, land);
+    if (st.players[me].out && !acc.place) acc.place = st.players.filter(p => p.kind !== 'neutral' && !p.out).length + 1;
     CONTINENTS.forEach(c => { if (!acc.conts.includes(c.id) && c.terrs.every(t => st.owner[t] === me)) acc.conts.push(c.id); });
     return acc;
   }
@@ -58,6 +59,23 @@
     return { mode, level: mode === 'computer' ? level : null, won, daily: !!opts.daily, extra };
   }
 
-  const api = { LEVELS, achievements, dailyGame, result, track };
+  // ---- the game log (kit 2.0): names for the Stats tab and one game's own numbers
+  const LOG = { scoreName: 'Territories at the end', othersName: 'Best opponent', roundsName: 'Rounds', note: 'No undo, hints or odds. Quitting is a loss.',
+    x: { place: { name: 'Place', dp: 1 }, land: { name: 'Most territories held', dp: 1 }, taken: { name: 'Territories taken', dp: 1 }, conts: { name: 'Continents held', dp: 1 }, trade: { name: 'Biggest card trade', dp: 1 },
+      kills: { name: 'Armies beaten per army lost', dp: 2 }, luck: { name: 'Dice luck (armies)', dp: 1 } } };
+  const GOAL = { classic: 'World', mission: 'Missions', capital: 'Capitals' };
+  const variant = r => [GOAL[r.mode] || 'World', r.map && r.map !== 'classic' ? 'Future Earth' : '', r.teams ? 'teams' : ''].filter(Boolean).join(', ');
+  const real = st => st.players.filter(p => p.kind !== 'neutral').length;
+  const seatOf = (st, me) => { const n = real(st); return (me - (st.first || 0) + n) % n + 1; };
+  function details(st, me, acc) {
+    const a = acc || {}, s = (st.stats && st.stats[me]) || {}, land = st.players.map((_, k) => st.owner.filter(o => o === k).length);
+    const ally = k => k === me || (st.players[me].team != null && st.players[k].team === st.players[me].team);
+    const others = land.filter((_, k) => k !== me && st.players[k].kind !== 'neutral');
+    const place = st.phase !== 'over' ? null : st.winner >= 0 && ally(st.winner) ? 1 : st.players[me].out ? a.place || null : 1 + Math.max(1, land.filter((v, k) => k !== me && st.players[k].kind !== 'neutral' && v > land[me]).length);
+    return { score: land[me], others, rounds: st.round, players: real(st), seat: seatOf(st, me), variant: variant(st.rules),
+      x: { place, land: a.land || land[me], taken: s.taken || 0, conts: (a.conts || []).length, trade: a.trade || null, kills: s.lost ? s.won / s.lost : null, luck: s.rolls ? s.luck || 0 : null } };
+  }
+
+  const api = { LOG, variant, seatOf, details, LEVELS, achievements, dailyGame, result, track };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RiskProfile = api;
 })(typeof window !== 'undefined' ? window : globalThis);

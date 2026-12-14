@@ -3,7 +3,7 @@
   'use strict';
   const M = window.RiskMap, E = window.RiskEngine, O = window.RiskOdds, AI = window.RiskAI;
   const { T, ADJ, CONTINENTS, CARDS } = M;
-  const VERSION = 'v1.0';
+  const VERSION = 'v1.1';
   const $ = s => document.querySelector(s);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const pct = p => (p >= 0.995 && p < 1 ? '>99' : p > 0 && p < 0.005 ? '<1' : Math.round(p * 100)) + '%';
@@ -203,7 +203,7 @@
     ui.sel = app.sel;
     if (g.phase === 'attack' && app.sel >= 0) {
       ui.targets = new Set(ADJ[app.sel].filter(t => g.owner[t] !== me));
-      if (S.mapOdds && g.armies[app.sel] >= 2) {
+      if (S.mapOdds && !isChal() && g.armies[app.sel] >= 2) {
         ui.tags = new Map();
         ui.targets.forEach(t => { const p = O.battle(g.armies[app.sel], g.armies[t]).win; ui.tags.set(t, { text: pct(p), bg: scale(p) }); });
       }
@@ -280,6 +280,41 @@
     return true;
   }
   // ------------------------------------------------------------ the game's record: stats, Daily, replay, undo
+  // the game log (kit 2.0) follows the table: opens the record, or carries it on after a reload (repeats are ignored)
+  let pfOk = false;
+  const isChal = () => pfOk && !!app.game && (app.net ? Profile.isChallenge('online') : !(app.gm && app.gm.tutorial) && Profile.isChallenge());
+  // leaving a challenge game says what it costs first: true = it asked, and then() runs on yes
+  function chalAsk(slot, then) {
+    const o = pfOk && Profile.openGame(slot);
+    if (!o || !o.c) return false;
+    Profile.confirmQuit(slot).then(y => { if (y) then(); });
+    return true;
+  }
+  function logSync() {
+    if (!pfOk) return;
+    try {
+      if (app.net) {
+        const g = app.game, me = app.net.mySeat;
+        if (!g || !(me >= 0)) return;
+        if (!app.netAcc || app.netAcc.code !== app.net.code) app.netAcc = { code: app.net.code, acc: null };
+        app.netAcc.acc = RiskProfile.track(app.netAcc.acc, g, me, CONTINENTS, E);
+        if (g.phase !== 'over') Profile.begin({ slot: 'online', key: app.net.code, mode: 'online', players: g.players.filter(p => p.kind !== 'neutral').length, seat: RiskProfile.seatOf(g, me), variant: RiskProfile.variant(g.rules),
+          opp: g.players.filter((p, k) => ((app.net.seats || [])[k] || {}).kind === 'computer').map(p => p.level) });
+        else if (Profile.openGame('online')) {
+          const r = RiskProfile.result(g, me, { acc: app.netAcc.acc }), P = g.players;
+          Profile.recordResult({ mode: 'online', level: null, won: g.winner === me || (g.winner >= 0 && P[me].team != null && P[me].team === P[g.winner].team), extra: r.extra, log: Object.assign(RiskProfile.details(g, me, app.netAcc.acc), { slot: 'online' }) });
+        }
+        return;
+      }
+      if (!store.get('online.risk', null) && !app.netBusy) Profile.settle(false, 'online');
+      const g = app.game, m = app.gm, me = g ? soloSeat(g) : -1, first = g ? g.players.findIndex(p => p.kind === 'human') : -1;
+      if (!g || first < 0 || (m && m.tutorial && m.id === g.gid)) { Profile.settle(false); return; }
+      if (g.phase === 'over' || !m || m.id !== g.gid || m.recorded) return;
+      const opp = g.players.filter(p => p.kind === 'cpu').map(p => p.level), many = me < 0, L = ['easy', 'medium', 'hard'];
+      Profile.begin({ key: String(m.id), mode: many ? 'friends' : 'computer', level: many ? null : L[Math.max(...opp.map(x => L.indexOf(x)))] || null, players: g.players.filter(p => p.kind !== 'neutral').length,
+        seat: many ? null : RiskProfile.seatOf(g, me), variant: RiskProfile.variant(g.rules), opp, daily: !!m.daily, seed: m.seed, challenge: m.fresh && !many ? undefined : false });
+    } catch (e) { /* stats never break the game */ }
+  }
   const saveGm = rec => { store.set('risk.gm', app.gm); if (rec !== false) store.set('risk.rec', app.rec); };
   const soloSeat = g => { const h = g.players.map((p, i) => (p.kind === 'human' ? i : -1)).filter(i => i >= 0); return h.length === 1 ? h[0] : -1; };
   function gameStats(g) {
@@ -291,6 +326,7 @@
     if (g.phase === 'over' && !app.gm.recorded && !app.gm.tutorial && window.Profile && first >= 0) {
       app.gm.recorded = true;
       const r = RiskProfile.result(g, me >= 0 ? me : first, { helped: app.gm.helped, daily: !!app.gm.daily, acc: app.gm.acc });
+      r.log = RiskProfile.details(g, me >= 0 ? me : first, app.gm.acc);
       try { Profile.recordResult(app.gm.daily ? Object.assign(r, { date: app.gm.daily }) : r); } catch (e) { /* stats never break the game */ }
     }
     saveGm(false);
@@ -314,13 +350,14 @@
   function abandonGame() {
     const m = app.gm, g = app.game;
     if (app.net || !window.Profile || !window.RiskProfile || !m || m.recorded || m.tutorial || !g || g.phase === 'over' || m.id !== g.gid) return;
-    if (!m.moved && !m.daily) return;
+    if (!m.moved && !m.daily) { if (pfOk) Profile.abandon(); return; }   // only a challenge game counts it
     const me = soloSeat(g);
-    if (me < 0) return;
+    if (me < 0) { if (pfOk) Profile.abandon(); return; }
     const r = RiskProfile.result(g, me, { helped: m.helped, daily: !!m.daily, acc: m.acc });
-    if (r.mode === 'friends') return;
+    if (r.mode === 'friends') { if (pfOk) Profile.abandon(); return; }
     m.recorded = true; saveGm();
     r.won = false; r.extra.quit = true;
+    r.log = Object.assign(RiskProfile.details(g, me, m.acc), { abort: true });
     try { Profile.recordResult(m.daily ? Object.assign(r, { date: m.daily }) : r); } catch (e) { /* stats never break the game */ }
     toast((m.daily ? 'Daily game' : 'Game') + ' left: counted as a loss');
   }
@@ -335,7 +372,7 @@
   function endGame() { abandonGame(); clearTimeout(tickT); stopReplay(); app.game = null; app.undo = []; store.del('risk.game'); render(); offerTutorial(); }
   function undo() {
     const g = app.game;
-    if (app.net || !g || g.phase === 'over' || !app.undo.length || (app.gm && app.gm.daily)) return;
+    if (app.net || !g || g.phase === 'over' || !app.undo.length || isChal() || (app.gm && app.gm.daily)) return;
     const x = app.undo.pop();
     clearTimeout(tickT);
     if (app.gm) { app.gm.helped = true; if (x.acc) app.gm.acc = JSON.parse(x.acc); }
@@ -353,6 +390,7 @@
     if (app.gm && app.gm.daily === day && g && g.gid === app.gm.id && g.phase !== 'over') { Profile.closePanel(); if (app.tab !== 'play') goTab('play'); return toast('Your Daily game is on the table'); }
     if (Profile.daily.played(day)) return Profile.openPanel({ tab: 'daily' });
     if (app.net) { Profile.closePanel(); return toast('Leave the online room first'); }
+    if (chalAsk('g', () => { abandonGame(); leaveAsk = Date.now(); startDaily(); })) return;
     if (!leaveOk()) return;
     Profile.closePanel();
     const d = RiskProfile.dailyGame(Profile.daily.seed(day));
@@ -364,6 +402,7 @@
   function startTutorial() {
     if (!window.COACH || !tour || !window.RiskTutorial) return;
     if (app.net) return toast('Leave the online room first');
+    if (chalAsk('g', () => { abandonGame(); leaveAsk = Date.now(); startTutorial(); })) return;
     if (!leaveOk()) return;
     const t = RiskTutorial.setup();
     tour.reset();
@@ -633,8 +672,10 @@
         <option value="hard" ${v === 'hard' ? 'selected' : ''}>Computer · Hard</option></select></div>`;
     }).join('');
     const net = S.seats.slice(0, n).some(s => s.kind === 'online');
+    const solo = S.seats.slice(0, n).filter(s => s.kind === 'human').length === 1, chal = pfOk ? Profile.challengeHTML() : '';
     return `<div class="phase">
       <div class="head"><span class="h">New game</span>${why('strong')}<button class="btn primary sm" id="startBtn" style="min-width:96px">${net ? 'Make room' : 'Start'}</button></div>
+      ${solo ? chal : ''}
       <div class="seg" id="nPl" aria-label="Players">${[2, 3, 4, 5, 6].map(k => `<button aria-pressed="${k === n}" data-n="${k}">${k}${k === 2 ? ' players' : ''}</button>`).join('')}</div>
       <div style="margin-top:6px">${rows}</div>
       ${n === 2 ? '<div class="small muted" style="margin-top:6px">Two players: a neutral army holds 14 territories.</div>' : ''}
@@ -645,6 +686,7 @@
     </div>
     <div class="phase" style="margin-top:10px">
       <div class="head"><span class="h">Online</span>${why('online')}</div>
+      ${solo ? '' : chal}
       <div class="row"><input class="inp grow" id="netName" maxlength="20" placeholder="Your name" autocomplete="nickname" value="${esc(S.netName || '')}"></div>
       <div class="row" style="margin-top:8px"><input class="inp grow" id="netCode" maxlength="8" placeholder="Room code" autocapitalize="characters" autocomplete="off"><button class="btn sm" id="joinBtn">Join</button></div>
     </div>`;
@@ -691,12 +733,14 @@
   }
   async function leaveRoom() {
     const R = window.RiskNet; app.net = null;
+    if (pfOk) Profile.abandon('online');
     app.game = store.get('risk.game', null); app.sel = -1; app.to = -1; app.cards = [];
     fxReset(); render(); tick();
     if (R) await R.leave();
   }
   function onNet(s) {
     if (!s || ['none', 'closed', 'left'].includes(s.status)) {
+      if (pfOk && s && s.status !== 'none') Profile[s.status === 'closed' ? 'cancel' : 'abandon']('online');
       if (app.net && s && s.status !== 'none') toast(s.status === 'closed' ? 'The room was closed' : 'You left the room');
       if (app.net) { app.net = null; app.game = store.get('risk.game', null); fxReset(); render(); tick(); }
       return;
@@ -764,7 +808,7 @@
     const first = opts.tutorial ? 0 : opts.seed ? (opts.seed >>> 0) % seats.length : Math.floor(Math.random() * seats.length);
     app.game = E.newGame(seats, R, opts.seed, first); app.game.gid = Date.now(); view.resetZoom();
     app.sel = -1; app.to = -1; app.cards = []; app.lastHuman = -1; app.hint = null; app.undo = [];
-    app.gm = { id: app.game.gid, helped: !!opts.tutorial, acc: null, recorded: false, daily: opts.daily || null, tutorial: !!opts.tutorial };
+    app.gm = { id: app.game.gid, helped: !!opts.tutorial, acc: null, recorded: false, daily: opts.daily || null, tutorial: !!opts.tutorial, fresh: true, seed: opts.seed || null };
     app.rec = { id: app.game.gid, f: [] };
     store.set('risk.game', app.game); saveGm();
     if (app.tab !== 'play') { app.tab = 'play'; history.pushState({ tab: 'play' }, '', '#play'); }
@@ -818,23 +862,23 @@
         const inc = g.income || E.income(g, me);
         return `<div class="phase">${head(g.mustTrade ? 'Trade cards first' : `Place <span class="num">${g.reserve}</span>`, why('place'))}
           ${g.after ? '<div class="small muted">Extra armies from the cards you took. Then keep attacking.</div>' : `<div class="small muted">${inc.terr} for land${inc.conts.length ? ' + ' + inc.conts.map(c => CONTINENTS.find(x => x.id === c).name + ' ' + CONTINENTS.find(x => x.id === c).bonus).join(' + ') : ''}. Tap your land.</div>`}
-          <div class="row" style="margin-top:8px"><div class="seg grow" id="amtSeg">${[[1, '1'], [3, '3'], [0, 'All']].map(([k, l]) => `<button aria-pressed="${app.amount === k}" data-amt="${k}">${l}</button>`).join('')}</div><button class="btn sm" id="hintBtn">Hint</button></div>
+          <div class="row" style="margin-top:8px"><div class="seg grow" id="amtSeg">${[[1, '1'], [3, '3'], [0, 'All']].map(([k, l]) => `<button aria-pressed="${app.amount === k}" data-amt="${k}">${l}</button>`).join('')}</div>${isChal() ? '' : '<button class="btn sm" id="hintBtn">Hint</button>'}</div>
           ${hand.length ? `<div class="row" style="margin-top:10px"><span class="cap grow">Cards · next set ${E.setValue(g, okSet ? sel.map(c => CARDS[c].sym) : ['I', 'C', 'A'])}${why('cards')}</span>${sets.length ? `<button class="btn sm ${okSet ? 'warm' : ''}" id="tradeBtn">${okSet ? 'Trade +' + val : 'Pick a set'}</button>` : ''}</div>` : ''}
         </div>`;
       }
       case 'attack': {
-        let body = '<div class="small muted">Tap your territory, then a neighbour to attack. Odds show on the map.</div>';
+        let body = '<div class="small muted">Tap your territory, then a neighbour to attack.' + (isChal() ? '' : ' Odds show on the map.') + '</div>';
         if (app.sel >= 0 && app.to >= 0 && g.owner[app.to] !== me && g.owner[app.sel] === me && g.armies[app.sel] >= 2) {
           const A = g.armies[app.sel], D = g.armies[app.to], b = O.battle(A, D);
           const maxD = Math.min(3, A - 1); if (app.dice > maxD) app.dice = maxD;
           body = `<div class="row small" style="margin-bottom:6px"><b>${esc(T[app.sel].name)}</b><span class="muted">${A} →</span><b>${esc(T[app.to].name)}</b><span class="muted">${D}</span></div>
-            <div class="odds"><span class="small muted">Win${why('win')}</span><div class="row"><div class="meter grow"><i style="width:${b.win * 100}%;background:${scale(b.win)}"></i></div><b class="num" style="color:${scale(b.win)}">${pct(b.win)}</b></div>
-            <span class="small muted">You lose${why('loss')}</span><span class="small num">~${b.expAttLoss.toFixed(1)} armies, they lose ~${b.expDefLoss.toFixed(1)}</span></div>
+            ${isChal() ? '' : `<div class="odds"><span class="small muted">Win${why('win')}</span><div class="row"><div class="meter grow"><i style="width:${b.win * 100}%;background:${scale(b.win)}"></i></div><b class="num" style="color:${scale(b.win)}">${pct(b.win)}</b></div>
+            <span class="small muted">You lose${why('loss')}</span><span class="small num">~${b.expAttLoss.toFixed(1)} armies, they lose ~${b.expDefLoss.toFixed(1)}</span></div>`}
             <div class="row" style="margin-top:10px"><div class="seg" id="diceSeg" style="flex:0 0 120px">${[1, 2, 3].map(k => `<button aria-pressed="${app.dice === k}" data-dice="${k}" aria-label="${k} ${k === 1 ? 'die' : 'dice'}" ${k > maxD ? 'disabled' : ''}>${dieFace(k)}</button>`).join('')}</div>
             <button class="btn primary grow" id="rollBtn">Roll</button><button class="btn warm" id="blitzBtn">Blitz</button></div>`;
         }
         // "Done attacking" sits up by the title so it stays in sight above your hand on a phone
-        return `<div class="phase">${head('Attack', '<button class="btn sm" id="hintBtn">Hint</button><button class="btn sm" id="endAtk">Done attacking</button>')}${body}
+        return `<div class="phase">${head('Attack', (isChal() ? '' : '<button class="btn sm" id="hintBtn">Hint</button>') + '<button class="btn sm" id="endAtk">Done attacking</button>')}${body}
           ${g.lastRoll ? `<div style="margin-top:8px">${diceHTML(g.lastRoll)}</div>` : ''}</div>`;
       }
       case 'occupy': {
@@ -888,7 +932,7 @@
     const netLine = app.net ? `<span class="small muted">Room ${esc(app.net.code)}${app.net.hostAway ? ' · host away' : ''}</span>` : '';
     return phaseBox(g) + secretLine(g) +
       `<div class="log" id="log">${logH}</div>` +
-      (g.phase !== 'over' ? `<div class="row" style="margin-top:8px"><button class="btn sm ghost" id="quitBtn">${app.net ? 'Leave' : 'New game'}</button>${app.net || (app.gm && app.gm.daily) || humans() > 1 ? '' : `<button class="btn sm ghost" id="undoBtn" ${app.undo.length ? '' : 'disabled'}>Undo</button>`}<span class="grow"></span>${app.gm && app.gm.daily && app.gm.id === g.gid ? '<span class="small muted">Daily game</span>' : ''}${netLine}<span class="small muted">Round ${g.round}</span></div>` : '');
+      (g.phase !== 'over' ? `<div class="row" style="margin-top:8px"><button class="btn sm ghost" id="quitBtn">${app.net ? 'Leave' : 'New game'}</button>${app.net || (app.gm && app.gm.daily) || humans() > 1 || isChal() ? '' : `<button class="btn sm ghost" id="undoBtn" ${app.undo.length ? '' : 'disabled'}>Undo</button>`}<span class="grow"></span>${app.gm && app.gm.daily && app.gm.id === g.gid ? '<span class="small muted">Daily game</span>' : ''}${netLine}<span class="small muted">Round ${g.round}</span></div>` : '');
   }
 
   function bindPlay() {
@@ -899,12 +943,12 @@
     const on = (id, f) => { const b = document.getElementById(id); if (b) b.addEventListener('click', f); };
     if (app.net) {
       on('againBtn', leaveRoom);
-      on('quitBtn', () => openSheet(`<div class="h">Leave the room?</div><div class="muted" style="margin:6px 0 12px">A computer takes your seat.</div><button class="btn warm block" id="quitYes">Leave</button>`, s => s.querySelector('#quitYes').addEventListener('click', () => { closeSheet(); leaveRoom(); })));
+      on('quitBtn', () => chalAsk('online', leaveRoom) || openSheet(`<div class="h">Leave the room?</div><div class="muted" style="margin:6px 0 12px">A computer takes your seat.</div><button class="btn warm block" id="quitYes">Leave</button>`, s => s.querySelector('#quitYes').addEventListener('click', () => { closeSheet(); leaveRoom(); })));
     }
     if (!app.net) on('againBtn', endGame);
     if (!app.net) on('replayBtn', () => { app.rp = 0; render(); });
     if (!app.net) on('undoBtn', undo);
-    if (!app.net) on('quitBtn', () => openSheet(`<div class="h">Start over?</div><div class="muted" style="margin:6px 0 12px">${app.gm && app.gm.daily && app.gm.id === g.gid ? 'Leaving the Daily game counts as a loss.' : app.gm && app.gm.moved && !app.gm.tutorial && app.gm.id === g.gid && soloSeat(g) >= 0 ? 'This game ends and counts as a loss.' : 'This game ends.'}</div><button class="btn warm block" id="quitYes">End game</button>`, s => s.querySelector('#quitYes').addEventListener('click', () => { closeSheet(); endGame(); })));
+    if (!app.net) on('quitBtn', () => chalAsk('g', endGame) || openSheet(`<div class="h">Start over?</div><div class="muted" style="margin:6px 0 12px">${app.gm && app.gm.daily && app.gm.id === g.gid ? 'Leaving the Daily game counts as a loss.' : app.gm && app.gm.moved && !app.gm.tutorial && app.gm.id === g.gid && soloSeat(g) >= 0 ? 'This game ends and counts as a loss.' : 'This game ends.'}</div><button class="btn warm block" id="quitYes">End game</button>`, s => s.querySelector('#quitYes').addEventListener('click', () => { closeSheet(); endGame(); })));
     document.querySelectorAll('[data-auto]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.auto === 'one') { act(AI.choose(app.game, app.game.turn)); afterAct(); return; }
       // only this person's setup: the Hard computer picks for them; other people still pick their own
@@ -983,7 +1027,7 @@
   // who is likely to win from here: play the rest out many times with the computer brains
   const fc = { running: false, wins: null, n: 0, of: 0, key: '' };
   function runForecast() {
-    const g0 = app.game; if (!g0 || g0.phase === 'over' || fc.running || app.net) return; // online: the deck order is secret
+    const g0 = app.game; if (!g0 || g0.phase === 'over' || fc.running || app.net || isChal()) return; // online: the deck order is secret
     const key = g0.ver + ':' + g0.turn; fc.running = true; fc.wins = g0.players.map(() => 0); fc.n = 0; fc.of = 40; fc.key = key;
     // one move at a time in short slices, so taps stay instant even when a 6-player game runs long
     let st = null, k = 0;
@@ -1082,7 +1126,7 @@
       const inc = g.players.map((p, i) => p.kind === 'neutral' || p.out ? null : { p, i, inc: E.income(g, i).total }).filter(Boolean).sort((a, b) => b.inc - a.inc);
       game = `<div class="phase" style="margin-top:10px"><div class="head"><span class="h">This game</span></div>
         <table class="t"><tr><th>Player</th><th class="r">Next income</th><th class="r">Cards</th></tr>${inc.map(x => `<tr><td><span class="pill" style="background:${x.p.hex}">${esc(x.p.name)}</span></td><td class="r">${x.inc}</td><td class="r">${Array.isArray(x.p.cards) ? x.p.cards.length : x.p.cards}</td></tr>`).join('')}</table>
-        ${luckTable(g)}${timeline(g)}</div>` + (app.net ? '' : forecastBox(g));
+        ${luckTable(g)}${timeline(g)}</div>` + (app.net || isChal() ? '' : forecastBox(g));
     }
     return lens + `<div class="phase"><div class="head"><span class="h">Continent value</span>${why('contval')}</div>
       <table class="t"><tr><th>Continent</th><th class="r">Bonus</th><th class="r">Land</th><th class="r">Borders</th><th class="r">Per border</th>${g ? '<th class="r">Held</th>' : ''}</tr>${rows}</table>
@@ -1137,12 +1181,15 @@
   // ------------------------------------------------------------ render
   function render() {
     view.useMap(app.game ? boardOf(app.game) : S.rules.map);
+    logSync();
+    $('#chalMark').innerHTML = isChal() ? Profile.markHTML(app.net ? 'online' : 'g') : '';
     finaleCheck();
     document.body.classList.toggle('finale', ending());
     renderTabs();
     const panel = $('#panel');
     const keep = panel.scrollTop;
     if (app.tab === 'play') { panel.innerHTML = playPanel(); bindPlay(); }
+    else if (app.tab === 'odds' && isChal() && app.game.phase !== 'over') panel.innerHTML = '<div class="phase"><div class="head"><span class="h">Battle odds</span></div><div class="small muted">Off during a challenge game.</div></div>';
     else if (app.tab === 'odds') { panel.innerHTML = oddsPanel(); bindOdds(); }
     else if (app.tab === 'study') { panel.innerHTML = studyPanel(); bindStudy(); }
     else { panel.innerHTML = settingsPanel(); bindSettings(); }
@@ -1204,12 +1251,14 @@
     try {
       Profile.init({
         game: 'risk', levels: RiskProfile.LEVELS, achievements: RiskProfile.achievements(),
-        modes: { help: { name: 'Computers, with help' }, friends: { name: 'Pass and play' }, online: { hide: true } },
+        modes: { help: { name: 'Computers, with help' }, friends: { name: 'Pass and play' }, online: { name: 'Online' } },
+        log: RiskProfile.LOG,
         daily: { title: 'Daily game', onPlay: () => startDaily() },
         onChange: what => { if (what === 'me' || what === 'import') paintMe(); },
       });
       paintMe(); $('#meBtn').hidden = false;
       $('#meBtn').onclick = () => Profile.openPanel();
+      pfOk = true; render();
     } catch (e) { $('#meBtn').remove(); }
   } else if ($('#meBtn')) $('#meBtn').remove();
   // Basic Training: steps follow the game's own state; it steps aside on other tabs and under sheets
