@@ -724,7 +724,7 @@
   async function joinRoom() {
     if (!netReady() || app.netBusy) return;
     const code = ($('#netCode').value || '').trim().toUpperCase();
-    if (code.length < 4) { toast('Type the room code'); return; }
+    if (!/^([0-9]{2}|[A-Z0-9]{4,8})$/.test(code)) { toast('Type the room code'); return; }
     if (!/^[A-Z0-9]+$/.test(code)) { toast('No room with that code.'); return; } // codes are letters and digits only
     app.netBusy = true; render();
     const r = await window.RiskNet.joinRoom(code, netName());
