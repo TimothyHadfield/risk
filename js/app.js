@@ -414,7 +414,8 @@
     if (tour.seen() || COACH.offered('risk-first')) return;
     COACH.offer({ id: 'risk-first', title: 'New to Risk?', text: 'Basic Training: a guided first game against two easy computers.', yes: 'Teach me', no: 'No thanks', onYes: () => startTutorial(), place: 'auto', avoid: ['#startBtn'] });
   }
-  function openRules() { if (window.COACH && window.RiskTutorial) { closeSheet(); COACH.rules(RiskTutorial.rules()); } }
+  // onClose + backStep (profile kit): the phone's Back closes the rules
+  function openRules() { if (window.COACH && window.RiskTutorial) { closeSheet(); COACH.rules(Object.assign(RiskTutorial.rules(), { onClose: window.Profile && Profile.backStep(() => COACH.closeRules()) })); } }
   // replay of a finished game, turn by turn
   let rpT = 0;
   function stopReplay() { clearInterval(rpT); rpT = 0; app.rp = null; }
