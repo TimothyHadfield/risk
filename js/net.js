@@ -1,5 +1,5 @@
 // Online rooms. Loads the shared module; nothing touches the network until a room is made or joined.
-import { createOnline, findPlayers } from './online.js?v=7fa634ee';
+import { createOnline, findPlayers } from './online.js?v=b68202f2';
 
 window.RiskNet = createOnline({ game: window.RiskGame.game, gameId: 'risk', botDelayMs: 700 });
 window.dispatchEvent(new Event('risknet'));
