@@ -63,3 +63,9 @@
 - **Built:** map army numbers 12.3 px at 393 (was 10.5), rivals' numbers 12 px (was 10), full rival names on laptop, laptop hand side by side with 10 px names, wider phone fan, narrower "You" column at 320. Build 20.
 - **Verified:** new `tests/fit-ui.mjs` (6 players, long names, 6-card hand, 5 sizes): 13 fails on the old build, all pass WebKit + Chromium; vischeck all passed; `npm test` 54 pass + quit test.
 - **Open:** phone hand card names still ~5 px (Tim's call); progress.md NOT verified.
+
+## 2026-12-31 — kit pilot, pwa 32 (builder `kit-pilot`)
+- **Asked (manager, from the code review Tim ordered):** profile 2.5.2, online.js ff38d24e, fx 1.0.4 in three pilot games, proven in real browsers before going live.
+- **Built:** the kits; no empty message after leaving a join; a table just left can't come back on the screen (`app.leaving`).
+- **Verified:** `kit-browser-check.mjs` checks 1 to 8, WebKit and Chromium on the emulators: a finished game counts once (reload, second device), leaving and coming back, reload offline, a host who is away, old and new version in one room, an old 159-game record unchanged after the update, screenshots 393 and 1440. The live version failed the offline reload, the away host and the backup check. A forced last picture after leaving brings the table back without the new guard and not with it. Node tests pass.
+- **Found, not new:** when the host's page reloads within 20 s of the friend's moves, the two screens disagree for about 45 s (check 10; the old version does the same). It is the shared `online.js`; reported to the manager.

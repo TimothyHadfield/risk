@@ -1,6 +1,7 @@
 # Risk — progress
 
 ## START HERE
+2026-12-31 (pwa 32, kit pilot): profile 2.5.2, online.js ff38d24e, fx 1.0.4. A join you left says nothing; a table just left never comes back on the screen (`app.leaving`, read in `onNet`). Leaving with internet gives the seat up; the same seat comes back only if the goodbye was never read. Checks: `Code Projects/manager-data/briefs/kit-browser-check.mjs` (how to run: `kit-rollout-2026-12-31.md` beside it).
 2026-12-30 (style v18, pwa 26): the blue and orange buttons (Start, Roll, Blitz) turned dark under their dark text when pointed at or just tapped (contrast 1.2). `.btn.primary` / `.btn.warm` have their own `:hover` now; a new coloured `.btn` needs one too. Test: `node tests/hover-ui.mjs` (serves itself; failed 10 checks before).
 2026-12-14 (v1.1, pwa 22): **game log + challenge games** (profile kit 2.0, copied unchanged). `logSync()` in `js/app.js` runs on every `render()`; names and per-game numbers are `LOG`/`details` in `js/profile-risk.js`. A challenge game has no Undo, Hint, battle odds (map, attack box, Odds tab) or forecast; its mark sits in the header. Pass-and-play is logged but never a challenge. Online games are now logged (not rated); not checked on live Firebase. Test: `node tests/challenge-ui.mjs <url> <outDir>`.
 Read this, then `CLAUDE.md`, then `docs/rules-check.md`. Last updated: 2026-11-27 (fit pass: bigger map/seat numbers, laptop hand side by side; build 20). Before that 2026-10-28 (wave 3: Future Earth board, three house rules, learn videos, Hard values enemy HQs; see "Wave 3" below; build 15). Before that 2026-10-27 (follow-up: ending a game vs computers after your first move (End game, new game, Daily, Basic Training) counts as a loss in My stats, `abandonGame()` + `app.gm.moved`; never for Basic Training, pass-and-play or online; a Daily counts from the start as before; the Start over sheet says "This game ends and counts as a loss." when it will (wording not Tim's, flagged); `tests/quit.browser.mjs` (WebKit 393, in `npm test`, seen failing on the old build); build 14. Before that, improve pass: names, Hard, kits, Undo, replay).
@@ -19,7 +20,7 @@ A finished Risk site: full play with every variant, exact odds, measured compute
 | Computers Easy/Medium/Hard, measured (`js/strength.js`) | done |
 | Online rooms (shared `_online` module, project th-board-games) | done; two-browser run on the real project |
 | Study: lenses, luck, timeline, forecast | done |
-| Sounds, celebrations, effects (shared `js/fx.js` 1.0.3 + `js/fxrisk.js`), Settings > Sound & effects | done 2026-10-20 |
+| Sounds, celebrations, effects (shared `js/fx.js` 1.0.4 + `js/fxrisk.js`), Settings > Sound & effects | done 2026-10-20 |
 | Real-table look (shared `css/table.css` + `js/table.js` kit, copies of `../_table/`) | done 2026-10-20 |
 | Basic Training guided game + rules sheet (`_coach` kit, `js/tutorial.js`), My stats / achievements / Daily game (`_profile` kit, `js/profile-risk.js`), home-screen install + offline (`_pwa` kit, `sw.js`, `js/pwa.js`, `tests/pwa-check.json`) | done 2026-10-27 |
 | Undo against the computer (one person vs computers only, never in the Daily), end-of-game replay (one frame per turn, scrubber) | done 2026-10-27 |
@@ -45,7 +46,8 @@ A finished Risk site: full play with every variant, exact odds, measured compute
 - **2026-12-30: game-pwa kit 1.5.0** (build 24): the "New version" check no longer fires on a deploy that didn't happen. A newer server date is only a hint now; the live files must really differ (`js/pwa.js`, `sw.js`, `tools/pwa-check.mjs` copied unchanged).
 - **Kits 2026-10-28 (sweep):** game-coach 1.2.0 (offer `place:'auto', avoid:['#startBtn']`) + game-pwa 1.4.0 (data-version 18).
 - **Kits re-copied 2026-10-27 (kitfix):** game-coach 1.1.0 (rules tabs wrap instead of scrolling sideways; a note beside a tall target keeps title + 2 lines + buttons) and game-pwa 1.3.0 (`data-extra` on the pwa.js tag caches files loaded later by script). Copies stay byte-identical to `../_coach` / `../_pwa`.
-- **online.js cache stamp (2026-10-27):** every import of `js/online.js` uses `?v=a3d0418b`, the `_online` content stamp. After a re-copy: put the new stamp from `node ../_online/tools/stamp.mjs` there, bump the importing file's `?v=` (and pwa.js `data-version`), then `node ../_online/tools/stamp.mjs --check .` must say OK.
+- **Kit copies:** a kit's folder on this laptop can have Windows line endings, so `Copy-Item` gives other bytes than GitHub's. Copy with `node "Code Projects/manager-data/briefs/kit-copy.mjs" <this folder>`.
+- **online.js cache stamp:** every import of `js/online.js` uses the `_online` content stamp (`?v=ff38d24e` since 2026-12-31). After a re-copy: put the new stamp from `node ../_online/tools/stamp.mjs` there, bump the importing file's `?v=` (and pwa.js `data-version`), then `node ../_online/tools/stamp.mjs --check .` must say OK.
 - Ports 8731 etc. are used by other game agents; this project was served on 18947 (`scratchpad/serve.js`).
 - `node --test tests/` fails on Windows (treats the folder as a file): use `node --test "tests/*.test.*"`.
 - `js/online.js` must stay a byte-for-byte copy of `../_online/online.js`. Risk is gameId `risk`.
@@ -150,6 +152,9 @@ Held up: all-computer table, reload in every phase, storage blocked, damaged sav
 - Tests: `tests/future.test.js` (10; each seen failing on the old build). Screens: WebKit 393, 320, 659x393, 1280, 1440: no overflow, no errors.
 
 ## NOT verified
+- Kits of 2026-12-31: checked in WebKit and Chromium on the emulators only, not on a real iPhone or the live database.
+- Known fault in the shared `online.js` (measured 2026-12-31, old and new version alike): the host reloads within 20 s of the friend's moves and both screens say it is the other's turn for about 45 s, until the friend's page takes over as host. Not Risk's to fix.
+- Online records are keyed by the room code only (seen in the code, not tried): 2-digit codes come back, so a later game in a room with the same code could be taken for the earlier one. Checkers uses the room's match id.
 - Fit pass 2026-11-27: phone hand card names stay small (5.4 px at 393, cards overlap; troop symbol 21 px and the shape are the readable part) — 10 px names need a layout change that is Tim's call; 3-digit stacks draw 9.4 px at 393; 320 px numbers floor 10 px (board ~300 px wide); real iPhone. `tools/zoomcheck.mjs` fails 10-11 clicks on both old and new builds on this laptop (timeouts, pre-existing).
 - Wave 3: Future Earth online (rules carry `map`, guests redraw from `st.map`; reasoned, no two-browser run); team games played by a person to the end; Teams with 6 players finished by computers (only 4 tested); Medium/Easy in a Future Capitals game besides the 60-game ladder.
 - Improve pass: real iPhone; Hard's think time on a real phone (laptop max 217 ms); the guided game played start to finish by a person (steps checked headless through the first attack); "Move armies" tutorial step layout (reasoned same as the measured "New armies" one); Hard's strength in Missions mode after dropping others' missions from its look-ahead.
