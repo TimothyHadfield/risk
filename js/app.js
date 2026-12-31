@@ -730,7 +730,7 @@
     app.netBusy = true; render();
     const r = await window.RiskNet.joinRoom(code, netName());
     app.netBusy = false;
-    if (!r.ok) { toast(r.message); app.net = null; render(); }
+    if (!r.ok) { if (!r.left) toast(r.message); app.net = null; render(); }   // left = went away before the host answered
   }
   async function leaveRoom() {
     const R = window.RiskNet; app.net = null;
