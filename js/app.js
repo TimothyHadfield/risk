@@ -733,11 +733,11 @@
     if (!r.ok) { if (!r.left) toast(r.message); app.net = null; render(); }   // left = went away before the host answered
   }
   async function leaveRoom() {
-    const R = window.RiskNet; app.net = null;
+    const R = window.RiskNet, code = app.leaving = (app.net && app.net.code) || null; app.net = null;
     if (pfOk) Profile.abandon('online');
     app.game = store.get('risk.game', null); app.sel = -1; app.to = -1; app.cards = [];
     fxReset(); render(); tick();
-    if (R) await R.leave();
+    try { if (R) await R.leave(); } finally { if (app.leaving === code) app.leaving = null; }
   }
   function onNet(s) {
     if (!s || ['none', 'closed', 'left'].includes(s.status)) {
@@ -746,6 +746,7 @@
       if (app.net) { app.net = null; app.game = store.get('risk.game', null); fxReset(); render(); tick(); }
       return;
     }
+    if (app.leaving && s.code === app.leaving) return;   // a last picture of the table I just left
     // presence ticks arrive often; redraw only when something on screen changes (a redraw under a finger eats the tap)
     const key = JSON.stringify([s.status, s.code, s.v, s.mySeat, s.myTurn, s.isHost, s.hostAway, s.seats, s.mine, s.options]);
     if (app.net && app.net.key === key) return;
